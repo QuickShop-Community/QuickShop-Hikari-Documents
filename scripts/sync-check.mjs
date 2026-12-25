@@ -2,7 +2,8 @@
 /**
  * QuickShop-Hikari Documentation Sync & Drift Checker
  *
- * Compares QuickShop-Hikari plugin source against Docusaurus reference files:
+ * Zero-dependency Node.js (ESM) script that compares upstream QuickShop-Hikari
+ * plugin source files against Docusaurus reference files via bidirectional Set Diff:
  *   1. config.yml               <-> src/components/ReferenceBrowser/config.json
  *   2. SimpleCommandManager     <-> src/components/ReferenceBrowser/commands.json
  *   3. plugin.yml permissions   <-> src/components/PermissionsReference/permissions.json
@@ -10,6 +11,24 @@
  *
  * Usage:
  *   node scripts/sync-check.mjs --repo <path-to-QuickShop-Hikari> [--sync]
+ *
+ * Options:
+ *   --repo <path>   Path to the QuickShop-Hikari repository (default: ../QuickShop-Hikari)
+ *   --sync          Automatically create missing docs/changelogs/<ver>.md files with
+ *                   Docusaurus frontmatter instead of reporting them as drift
+ *
+ * Exit Codes:
+ *   0  All checks match upstream (or no remaining drift after --sync).
+ *   1  Documentation drift detected (intentional signal — NOT a script crash).
+ *   2  Runtime / environment error (e.g., upstream --repo path does not exist).
+ *
+ * Known Parser Assumptions & Limitations:
+ *   - Uses lightweight indentation/regex parsers (no third-party YAML or Java AST deps):
+ *     * config.yml uses consistent indentation for nested keys and "- " for list items.
+ *     * Commands are registered via `.prefix("<name>")` in SimpleCommandManager.java.
+ *     * Static permissions live under `permissions:` with 2-space indent in plugin.yml.
+ *   - Checks key/node existence (additions & removals) only; default values and prose
+ *     descriptions in JSON files still require manual review/updates.
  */
 
 import fs from "node:fs";
@@ -18,6 +37,14 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_ROOT = path.resolve(__dirname, "..");
+
+const EXIT_OK = 0;
+const EXIT_DRIFT = 1;
+const EXIT_ENV_ERROR = 2;
+
+// ---------------------------------------------------------------------------
+// CLI Arguments
+// ---------------------------------------------------------------------------
 
 function parseArgs(argv) {
   const args = { repo: path.resolve(DOCS_ROOT, "../QuickShop-Hikari"), sync: false };
@@ -31,32 +58,83 @@ function parseArgs(argv) {
   return args;
 }
 
+// ---------------------------------------------------------------------------
+// 1. Config Keys: config.yml <-> config.json
+// ---------------------------------------------------------------------------
+
+/**
+ * Extracts dot-separated leaf keys from Bukkit config.yml using an indentation stack.
+ * - Ignores blank lines, comment lines, and YAML list items ("- ...").
+ * - Records a path as a leaf key when the line has an inline non-comment value OR
+ *   the immediately following line starts a YAML list, preventing parent group headers
+ *   from being misclassified as config keys.
+ * - Excludes the internal `config-version` metadata key.
+ */
 function extractConfigYmlKeys(ymlText) {
   const lines = ymlText.split(/\r?\n/);
   const stack = [];
   const keys = new Set();
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^\s*(#|$|-\s)/.test(line)) continue;
+
     const match = line.match(/^(\s*)([A-Za-z0-9_.-]+)\s*:(.*)$/);
     if (!match) continue;
+
     const indent = match[1].length;
     const key = match[2];
     const val = match[3].trim();
+
     while (stack.length > 0 && stack[stack.length - 1].indent >= indent) {
       stack.pop();
     }
     stack.push({ indent, key });
+
     const fullPath = stack.map((x) => x.key).join(".");
     const nextIsList = i + 1 < lines.length && /^\s*-\s/.test(lines[i + 1]);
     if ((val !== "" && !val.startsWith("#")) || nextIsList) {
       keys.add(fullPath);
     }
   }
+
   keys.delete("config-version");
   return keys;
 }
 
+function checkConfig(repo) {
+  const configYmlPath = path.join(repo, "quickshop-bukkit/src/main/resources/config.yml");
+  const configJsonPath = path.join(DOCS_ROOT, "src/components/ReferenceBrowser/config.json");
+
+  const ymlKeys = extractConfigYmlKeys(fs.readFileSync(configYmlPath, "utf8"));
+  const docCfg = JSON.parse(fs.readFileSync(configJsonPath, "utf8"));
+  const docCfgKeys = new Set(docCfg.map((x) => x.key));
+
+  const missing = [...ymlKeys].filter((k) => !docCfgKeys.has(k)).sort();
+  const stale = [...docCfgKeys].filter((k) => !ymlKeys.has(k)).sort();
+  const drifts = [
+    ...missing.map((k) => `+ Missing in config.json: ${k}`),
+    ...stale.map((k) => `- Removed from config.yml: ${k}`),
+  ];
+
+  return {
+    name: "config.json vs config.yml",
+    drifts,
+    okMessage: `[OK] config.json (${docCfgKeys.size} keys) matches config.yml`,
+    summary: drifts.length
+      ? `${missing.length} missing, ${stale.length} removed`
+      : `${docCfgKeys.size} keys matched`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 2. Subcommands: SimpleCommandManager.java <-> commands.json
+// ---------------------------------------------------------------------------
+
+/**
+ * Extracts player/admin subcommand prefixes registered via `.prefix("<name>")`
+ * in SimpleCommandManager.java, filtering out internal `silent*` callback commands.
+ */
 function extractCommands(scmText) {
   const cmds = new Set();
   const re = /\.prefix\("([^"]+)"\)/g;
@@ -70,10 +148,47 @@ function extractCommands(scmText) {
   return cmds;
 }
 
+function checkCommands(repo) {
+  const scmPath = path.join(
+    repo,
+    "quickshop-bukkit/src/main/java/com/ghostchu/quickshop/command/SimpleCommandManager.java"
+  );
+  const commandsJsonPath = path.join(DOCS_ROOT, "src/components/ReferenceBrowser/commands.json");
+
+  const codeCmds = extractCommands(fs.readFileSync(scmPath, "utf8"));
+  const docCmds = JSON.parse(fs.readFileSync(commandsJsonPath, "utf8"));
+  const docCmdNames = new Set(docCmds.map((x) => x.name));
+
+  const missing = [...codeCmds].filter((c) => !docCmdNames.has(c)).sort();
+  const stale = [...docCmdNames].filter((c) => !codeCmds.has(c)).sort();
+  const drifts = [
+    ...missing.map((c) => `+ Missing in commands.json: ${c}`),
+    ...stale.map((c) => `- Not registered in SimpleCommandManager: ${c}`),
+  ];
+
+  return {
+    name: "commands.json vs SimpleCommandManager.java",
+    drifts,
+    okMessage: `[OK] commands.json (${docCmdNames.size} commands) matches SimpleCommandManager.java`,
+    summary: drifts.length
+      ? `${missing.length} missing, ${stale.length} unregistered`
+      : `${docCmdNames.size} commands matched`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3. Permissions: plugin.yml <-> permissions.json
+// ---------------------------------------------------------------------------
+
+/**
+ * Extracts static 2-space indented `quickshop.*` nodes from the `permissions:`
+ * section of plugin.yml until the next top-level (0-indent) YAML key.
+ */
 function extractPluginYmlPerms(ymlText) {
   const lines = ymlText.split(/\r?\n/);
   const perms = new Set();
   let inPerms = false;
+
   for (const line of lines) {
     if (/^permissions:\s*$/.test(line)) {
       inPerms = true;
@@ -88,6 +203,101 @@ function extractPluginYmlPerms(ymlText) {
   return perms;
 }
 
+function checkPermissions(repo) {
+  const pluginYmlPath = path.join(repo, "quickshop-bukkit/src/main/resources/plugin.yml");
+  const permsJsonPath = path.join(DOCS_ROOT, "src/components/PermissionsReference/permissions.json");
+
+  const ymlPerms = extractPluginYmlPerms(fs.readFileSync(pluginYmlPath, "utf8"));
+  const docPerms = JSON.parse(fs.readFileSync(permsJsonPath, "utf8"));
+  const docPermNodes = new Set(docPerms.map((x) => x.node));
+
+  const missing = [...ymlPerms].filter((p) => !docPermNodes.has(p)).sort();
+  // Only flag stale static plugin.yml nodes; skip dynamic placeholder nodes (e.g. `<amount>`).
+  const stale = docPerms
+    .filter((x) => x.sourceType === "plugin.yml" && !x.node.includes("<") && !ymlPerms.has(x.node))
+    .map((x) => x.node)
+    .sort();
+  const drifts = [
+    ...missing.map((p) => `+ Missing in permissions.json: ${p}`),
+    ...stale.map((p) => `- Removed from plugin.yml: ${p}`),
+  ];
+
+  return {
+    name: "permissions.json vs plugin.yml",
+    drifts,
+    okMessage: `[OK] permissions.json (${ymlPerms.size} plugin.yml nodes) matches plugin.yml`,
+    summary: drifts.length
+      ? `${missing.length} missing, ${stale.length} removed`
+      : `${ymlPerms.size} plugin.yml nodes matched`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. Changelogs: .changelog/<ver>.md <-> docs/changelogs/<ver>.md
+// ---------------------------------------------------------------------------
+
+/**
+ * Checks whether every upstream `.changelog/x.y.z.w.md` file exists under
+ * `docs/changelogs/`. When `sync` is true, creates missing changelog docs with
+ * Docusaurus `slug` frontmatter so CI can open an automated PR.
+ */
+function checkChangelogs(repo, sync) {
+  const upstreamChangelogDir = path.join(repo, ".changelog");
+  const docsChangelogDir = path.join(DOCS_ROOT, "docs/changelogs");
+  if (!fs.existsSync(upstreamChangelogDir)) {
+    return null;
+  }
+
+  const versionFiles = fs
+    .readdirSync(upstreamChangelogDir)
+    .filter((f) => /^\d+\.\d+\.\d+\.\d+\.md$/.test(f))
+    .sort();
+  const missing = versionFiles.filter(
+    (f) => !fs.existsSync(path.join(docsChangelogDir, f))
+  );
+
+  const drifts = [];
+  if (missing.length) {
+    if (sync) {
+      for (const f of missing) {
+        const ver = f.replace(/\.md$/, "");
+        const body = fs.readFileSync(path.join(upstreamChangelogDir, f), "utf8");
+        const out = `---\nslug: /changelogs/${ver}\n---\n${body}`;
+        fs.writeFileSync(path.join(docsChangelogDir, f), out, "utf8");
+        console.log(`[SYNC] Created docs/changelogs/${f}`);
+      }
+    } else {
+      drifts.push(...missing.map((f) => `+ Missing changelog: docs/changelogs/${f}`));
+    }
+  }
+
+  return {
+    name: "docs/changelogs/ vs .changelog/",
+    drifts,
+    okMessage: `[OK] docs/changelogs/ (${versionFiles.length} versions) is up to date`,
+    summary: drifts.length
+      ? `${missing.length} missing changelog(s)`
+      : `${versionFiles.length} versions up to date`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Console & GitHub Actions Reporting
+// ---------------------------------------------------------------------------
+
+function printConsoleSection(section) {
+  if (section.drifts.length) {
+    console.error(`\n[DRIFT] ${section.name}:`);
+    section.drifts.forEach((line) => console.error(`  ${line}`));
+  } else {
+    console.log(section.okMessage);
+  }
+}
+
+/**
+ * Appends a structured Markdown summary table and collapsible diff blocks to
+ * GitHub Actions' Job Summary (`$GITHUB_STEP_SUMMARY`) when running in CI.
+ */
 function writeGitHubSummary(sections, totalDrift) {
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
   if (!summaryPath) return;
@@ -126,164 +336,58 @@ function writeGitHubSummary(sections, totalDrift) {
   fs.appendFileSync(summaryPath, `${lines.join("\n")}\n`, "utf8");
 }
 
+function reportDriftAndExit(sections, totalDrift) {
+  const summaryParts = sections
+    .filter((s) => s.drifts.length > 0)
+    .map((s) => `${s.name}: ${s.drifts.length}`);
+
+  if (process.env.GITHUB_ACTIONS === "true") {
+    console.log(
+      `::warning title=Documentation Drift Detected (Not a Script Error)::Found ${totalDrift} drift item(s) (${summaryParts.join("; ")}). Exit code 1 is intentional to flag out-of-sync docs — see Job Summary for details.`
+    );
+  }
+
+  console.error("\n======================================================================");
+  console.error(`[DRIFT DETECTED] Found ${totalDrift} documentation drift item(s):`);
+  summaryParts.forEach((part) => console.error(`  - ${part}`));
+  console.error("NOTE: Exit code 1 is intentional to signal documentation drift.");
+  console.error("      This is NOT a script crash or CI configuration error.");
+  console.error("How to resolve:");
+  console.error("  1. Update the listed reference files to match QuickShop-Hikari.");
+  console.error("  2. For changelogs, run with --sync (or trigger workflow with sync_changelogs=true).");
+  console.error("======================================================================");
+  process.exit(EXIT_DRIFT);
+}
+
+// ---------------------------------------------------------------------------
+// Entry Point
+// ---------------------------------------------------------------------------
+
 function main() {
   const { repo, sync } = parseArgs(process.argv.slice(2));
   if (!fs.existsSync(repo)) {
     console.error(`[ERROR] QuickShop-Hikari repo not found at: ${repo}`);
-    process.exit(2);
+    process.exit(EXIT_ENV_ERROR);
   }
 
-  const sections = [];
+  const sections = [
+    checkConfig(repo),
+    checkCommands(repo),
+    checkPermissions(repo),
+    checkChangelogs(repo, sync),
+  ].filter(Boolean);
 
-  // 1. config.yml <-> config.json
-  const configYmlPath = path.join(repo, "quickshop-bukkit/src/main/resources/config.yml");
-  const configJsonPath = path.join(DOCS_ROOT, "src/components/ReferenceBrowser/config.json");
-  const ymlKeys = extractConfigYmlKeys(fs.readFileSync(configYmlPath, "utf8"));
-  const docCfg = JSON.parse(fs.readFileSync(configJsonPath, "utf8"));
-  const docCfgKeys = new Set(docCfg.map((x) => x.key));
-
-  const missingCfg = [...ymlKeys].filter((k) => !docCfgKeys.has(k)).sort();
-  const staleCfg = [...docCfgKeys].filter((k) => !ymlKeys.has(k)).sort();
-  const cfgDrifts = [
-    ...missingCfg.map((k) => `+ Missing in config.json: ${k}`),
-    ...staleCfg.map((k) => `- Removed from config.yml: ${k}`),
-  ];
-  sections.push({
-    name: "config.json vs config.yml",
-    drifts: cfgDrifts,
-    summary: cfgDrifts.length
-      ? `${missingCfg.length} missing, ${staleCfg.length} removed`
-      : `${docCfgKeys.size} keys matched`,
-  });
-  if (cfgDrifts.length) {
-    console.error("\n[DRIFT] config.json vs config.yml:");
-    cfgDrifts.forEach((line) => console.error(`  ${line}`));
-  } else {
-    console.log(`[OK] config.json (${docCfgKeys.size} keys) matches config.yml`);
-  }
-
-  // 2. SimpleCommandManager.java <-> commands.json
-  const scmPath = path.join(
-    repo,
-    "quickshop-bukkit/src/main/java/com/ghostchu/quickshop/command/SimpleCommandManager.java"
-  );
-  const commandsJsonPath = path.join(DOCS_ROOT, "src/components/ReferenceBrowser/commands.json");
-  const codeCmds = extractCommands(fs.readFileSync(scmPath, "utf8"));
-  const docCmds = JSON.parse(fs.readFileSync(commandsJsonPath, "utf8"));
-  const docCmdNames = new Set(docCmds.map((x) => x.name));
-
-  const missingCmds = [...codeCmds].filter((c) => !docCmdNames.has(c)).sort();
-  const staleCmds = [...docCmdNames].filter((c) => !codeCmds.has(c)).sort();
-  const cmdDrifts = [
-    ...missingCmds.map((c) => `+ Missing in commands.json: ${c}`),
-    ...staleCmds.map((c) => `- Not registered in SimpleCommandManager: ${c}`),
-  ];
-  sections.push({
-    name: "commands.json vs SimpleCommandManager.java",
-    drifts: cmdDrifts,
-    summary: cmdDrifts.length
-      ? `${missingCmds.length} missing, ${staleCmds.length} unregistered`
-      : `${docCmdNames.size} commands matched`,
-  });
-  if (cmdDrifts.length) {
-    console.error("\n[DRIFT] commands.json vs SimpleCommandManager.java:");
-    cmdDrifts.forEach((line) => console.error(`  ${line}`));
-  } else {
-    console.log(`[OK] commands.json (${docCmdNames.size} commands) matches SimpleCommandManager.java`);
-  }
-
-  // 3. plugin.yml <-> permissions.json
-  const pluginYmlPath = path.join(repo, "quickshop-bukkit/src/main/resources/plugin.yml");
-  const permsJsonPath = path.join(DOCS_ROOT, "src/components/PermissionsReference/permissions.json");
-  const ymlPerms = extractPluginYmlPerms(fs.readFileSync(pluginYmlPath, "utf8"));
-  const docPerms = JSON.parse(fs.readFileSync(permsJsonPath, "utf8"));
-  const docPermNodes = new Set(docPerms.map((x) => x.node));
-
-  const missingPerms = [...ymlPerms].filter((p) => !docPermNodes.has(p)).sort();
-  const stalePerms = docPerms
-    .filter((x) => x.sourceType === "plugin.yml" && !x.node.includes("<") && !ymlPerms.has(x.node))
-    .map((x) => x.node)
-    .sort();
-  const permDrifts = [
-    ...missingPerms.map((p) => `+ Missing in permissions.json: ${p}`),
-    ...stalePerms.map((p) => `- Removed from plugin.yml: ${p}`),
-  ];
-  sections.push({
-    name: "permissions.json vs plugin.yml",
-    drifts: permDrifts,
-    summary: permDrifts.length
-      ? `${missingPerms.length} missing, ${stalePerms.length} removed`
-      : `${ymlPerms.size} plugin.yml nodes matched`,
-  });
-  if (permDrifts.length) {
-    console.error("\n[DRIFT] permissions.json vs plugin.yml:");
-    permDrifts.forEach((line) => console.error(`  ${line}`));
-  } else {
-    console.log(`[OK] permissions.json (${ymlPerms.size} plugin.yml nodes) matches plugin.yml`);
-  }
-
-  // 4. .changelog/*.md <-> docs/changelogs/*.md
-  const upstreamChangelogDir = path.join(repo, ".changelog");
-  const docsChangelogDir = path.join(DOCS_ROOT, "docs/changelogs");
-  if (fs.existsSync(upstreamChangelogDir)) {
-    const versionFiles = fs
-      .readdirSync(upstreamChangelogDir)
-      .filter((f) => /^\d+\.\d+\.\d+\.\d+\.md$/.test(f))
-      .sort();
-    const missingChangelogs = versionFiles.filter(
-      (f) => !fs.existsSync(path.join(docsChangelogDir, f))
-    );
-    const changelogDrifts = [];
-    if (missingChangelogs.length) {
-      if (sync) {
-        for (const f of missingChangelogs) {
-          const ver = f.replace(/\.md$/, "");
-          const body = fs.readFileSync(path.join(upstreamChangelogDir, f), "utf8");
-          const out = `---\nslug: /changelogs/${ver}\n---\n${body}`;
-          fs.writeFileSync(path.join(docsChangelogDir, f), out, "utf8");
-          console.log(`[SYNC] Created docs/changelogs/${f}`);
-        }
-      } else {
-        changelogDrifts.push(...missingChangelogs.map((f) => `+ Missing changelog: docs/changelogs/${f}`));
-        console.error("\n[DRIFT] docs/changelogs/ vs .changelog/:");
-        changelogDrifts.forEach((line) => console.error(`  ${line}`));
-      }
-    } else {
-      console.log(`[OK] docs/changelogs/ (${versionFiles.length} versions) is up to date`);
-    }
-    sections.push({
-      name: "docs/changelogs/ vs .changelog/",
-      drifts: changelogDrifts,
-      summary: changelogDrifts.length
-        ? `${missingChangelogs.length} missing changelog(s)`
-        : `${versionFiles.length} versions up to date`,
-    });
-  }
+  sections.forEach(printConsoleSection);
 
   const totalDrift = sections.reduce((sum, s) => sum + s.drifts.length, 0);
   writeGitHubSummary(sections, totalDrift);
 
   if (totalDrift > 0) {
-    const summaryParts = sections
-      .filter((s) => s.drifts.length > 0)
-      .map((s) => `${s.name}: ${s.drifts.length}`);
-    if (process.env.GITHUB_ACTIONS === "true") {
-      console.log(
-        `::warning title=Documentation Drift Detected (Not a Script Error)::Found ${totalDrift} drift item(s) (${summaryParts.join("; ")}). Exit code 1 is intentional to flag out-of-sync docs — see Job Summary for details.`
-      );
-    }
-    console.error("\n======================================================================");
-    console.error(`[DRIFT DETECTED] Found ${totalDrift} documentation drift item(s):`);
-    summaryParts.forEach((part) => console.error(`  - ${part}`));
-    console.error("NOTE: Exit code 1 is intentional to signal documentation drift.");
-    console.error("      This is NOT a script crash or CI configuration error.");
-    console.error("How to resolve:");
-    console.error("  1. Update the listed reference files to match QuickShop-Hikari.");
-    console.error("  2. For changelogs, run with --sync (or trigger workflow with sync_changelogs=true).");
-    console.error("======================================================================");
-    process.exit(1);
+    reportDriftAndExit(sections, totalDrift);
   }
+
   console.log("\nAll documentation checks passed.");
+  process.exit(EXIT_OK);
 }
 
 main();
