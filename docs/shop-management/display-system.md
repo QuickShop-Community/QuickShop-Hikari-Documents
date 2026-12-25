@@ -54,7 +54,11 @@ Display Type 2 creates a **virtual item** that is sent to players through packet
 
 The displayed item exists on the player's client but does not exist as a normal item entity on the server.
 
-This mode requires either **ProtocolLib** or **PacketEvents**.
+This mode requires either **PacketEvents** (recommended) or **ProtocolLib**.
+
+:::warning ProtocolLib Deprecation (6.3.0.5+)
+ProtocolLib support for virtual shop displays is being phased out in favor of **PacketEvents**. Servers currently using ProtocolLib for virtual displays should migrate to PacketEvents and set `shop.display-protocol: packetevents`.
+:::
 
 Choose the packet implementation with:
 
