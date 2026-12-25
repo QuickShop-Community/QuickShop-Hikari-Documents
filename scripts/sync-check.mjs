@@ -88,6 +88,44 @@ function extractPluginYmlPerms(ymlText) {
   return perms;
 }
 
+function writeGitHubSummary(sections, totalDrift) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+
+  const lines = [
+    "## QuickShop-Hikari Documentation Sync Check",
+    "",
+    totalDrift > 0
+      ? `> [!WARNING]\n> **Documentation drift detected (${totalDrift} item${totalDrift === 1 ? "" : "s"}).**\n> Exit code \`1\` is intentional to flag drift — it is **not** a script crash or CI failure.`
+      : "> [!NOTE]\n> All documentation reference files match upstream QuickShop-Hikari.",
+    "",
+    "| Check | Status | Details |",
+    "| --- | --- | --- |",
+  ];
+
+  for (const s of sections) {
+    const status = s.drifts.length === 0 ? "✅ Up to date" : `⚠️ ${s.drifts.length} drift item(s)`;
+    lines.push(`| \`${s.name}\` | ${status} | ${s.summary} |`);
+  }
+
+  const drifted = sections.filter((s) => s.drifts.length > 0);
+  if (drifted.length > 0) {
+    lines.push("", "### Drift Details", "");
+    for (const s of drifted) {
+      lines.push(`<details><summary><strong>${s.name}</strong> (${s.drifts.length})</summary>`, "", "```diff");
+      lines.push(...s.drifts);
+      lines.push("```", "", "</details>", "");
+    }
+    lines.push(
+      "### How to Resolve",
+      "- Update `config.json`, `commands.json`, or `permissions.json` to match upstream `QuickShop-Hikari`.",
+      "- For missing changelogs, run `node scripts/sync-check.mjs --repo <path> --sync` locally or re-run this workflow via **Run workflow** with `sync_changelogs: true`."
+    );
+  }
+
+  fs.appendFileSync(summaryPath, `${lines.join("\n")}\n`, "utf8");
+}
+
 function main() {
   const { repo, sync } = parseArgs(process.argv.slice(2));
   if (!fs.existsSync(repo)) {
@@ -95,7 +133,7 @@ function main() {
     process.exit(2);
   }
 
-  let hasDrift = false;
+  const sections = [];
 
   // 1. config.yml <-> config.json
   const configYmlPath = path.join(repo, "quickshop-bukkit/src/main/resources/config.yml");
@@ -106,11 +144,20 @@ function main() {
 
   const missingCfg = [...ymlKeys].filter((k) => !docCfgKeys.has(k)).sort();
   const staleCfg = [...docCfgKeys].filter((k) => !ymlKeys.has(k)).sort();
-  if (missingCfg.length || staleCfg.length) {
-    hasDrift = true;
+  const cfgDrifts = [
+    ...missingCfg.map((k) => `+ Missing in config.json: ${k}`),
+    ...staleCfg.map((k) => `- Removed from config.yml: ${k}`),
+  ];
+  sections.push({
+    name: "config.json vs config.yml",
+    drifts: cfgDrifts,
+    summary: cfgDrifts.length
+      ? `${missingCfg.length} missing, ${staleCfg.length} removed`
+      : `${docCfgKeys.size} keys matched`,
+  });
+  if (cfgDrifts.length) {
     console.error("\n[DRIFT] config.json vs config.yml:");
-    missingCfg.forEach((k) => console.error(`  + Missing in config.json: ${k}`));
-    staleCfg.forEach((k) => console.error(`  - Removed from config.yml: ${k}`));
+    cfgDrifts.forEach((line) => console.error(`  ${line}`));
   } else {
     console.log(`[OK] config.json (${docCfgKeys.size} keys) matches config.yml`);
   }
@@ -127,11 +174,20 @@ function main() {
 
   const missingCmds = [...codeCmds].filter((c) => !docCmdNames.has(c)).sort();
   const staleCmds = [...docCmdNames].filter((c) => !codeCmds.has(c)).sort();
-  if (missingCmds.length || staleCmds.length) {
-    hasDrift = true;
+  const cmdDrifts = [
+    ...missingCmds.map((c) => `+ Missing in commands.json: ${c}`),
+    ...staleCmds.map((c) => `- Not registered in SimpleCommandManager: ${c}`),
+  ];
+  sections.push({
+    name: "commands.json vs SimpleCommandManager.java",
+    drifts: cmdDrifts,
+    summary: cmdDrifts.length
+      ? `${missingCmds.length} missing, ${staleCmds.length} unregistered`
+      : `${docCmdNames.size} commands matched`,
+  });
+  if (cmdDrifts.length) {
     console.error("\n[DRIFT] commands.json vs SimpleCommandManager.java:");
-    missingCmds.forEach((c) => console.error(`  + Missing in commands.json: ${c}`));
-    staleCmds.forEach((c) => console.error(`  - Not registered in SimpleCommandManager: ${c}`));
+    cmdDrifts.forEach((line) => console.error(`  ${line}`));
   } else {
     console.log(`[OK] commands.json (${docCmdNames.size} commands) matches SimpleCommandManager.java`);
   }
@@ -148,11 +204,20 @@ function main() {
     .filter((x) => x.sourceType === "plugin.yml" && !x.node.includes("<") && !ymlPerms.has(x.node))
     .map((x) => x.node)
     .sort();
-  if (missingPerms.length || stalePerms.length) {
-    hasDrift = true;
+  const permDrifts = [
+    ...missingPerms.map((p) => `+ Missing in permissions.json: ${p}`),
+    ...stalePerms.map((p) => `- Removed from plugin.yml: ${p}`),
+  ];
+  sections.push({
+    name: "permissions.json vs plugin.yml",
+    drifts: permDrifts,
+    summary: permDrifts.length
+      ? `${missingPerms.length} missing, ${stalePerms.length} removed`
+      : `${ymlPerms.size} plugin.yml nodes matched`,
+  });
+  if (permDrifts.length) {
     console.error("\n[DRIFT] permissions.json vs plugin.yml:");
-    missingPerms.forEach((p) => console.error(`  + Missing in permissions.json: ${p}`));
-    stalePerms.forEach((p) => console.error(`  - Removed from plugin.yml: ${p}`));
+    permDrifts.forEach((line) => console.error(`  ${line}`));
   } else {
     console.log(`[OK] permissions.json (${ymlPerms.size} plugin.yml nodes) matches plugin.yml`);
   }
@@ -168,6 +233,7 @@ function main() {
     const missingChangelogs = versionFiles.filter(
       (f) => !fs.existsSync(path.join(docsChangelogDir, f))
     );
+    const changelogDrifts = [];
     if (missingChangelogs.length) {
       if (sync) {
         for (const f of missingChangelogs) {
@@ -178,17 +244,43 @@ function main() {
           console.log(`[SYNC] Created docs/changelogs/${f}`);
         }
       } else {
-        hasDrift = true;
+        changelogDrifts.push(...missingChangelogs.map((f) => `+ Missing changelog: docs/changelogs/${f}`));
         console.error("\n[DRIFT] docs/changelogs/ vs .changelog/:");
-        missingChangelogs.forEach((f) => console.error(`  + Missing changelog: docs/changelogs/${f}`));
+        changelogDrifts.forEach((line) => console.error(`  ${line}`));
       }
     } else {
       console.log(`[OK] docs/changelogs/ (${versionFiles.length} versions) is up to date`);
     }
+    sections.push({
+      name: "docs/changelogs/ vs .changelog/",
+      drifts: changelogDrifts,
+      summary: changelogDrifts.length
+        ? `${missingChangelogs.length} missing changelog(s)`
+        : `${versionFiles.length} versions up to date`,
+    });
   }
 
-  if (hasDrift) {
-    console.error("\nDocumentation drift detected! Please update the reference files or run with --sync.");
+  const totalDrift = sections.reduce((sum, s) => sum + s.drifts.length, 0);
+  writeGitHubSummary(sections, totalDrift);
+
+  if (totalDrift > 0) {
+    const summaryParts = sections
+      .filter((s) => s.drifts.length > 0)
+      .map((s) => `${s.name}: ${s.drifts.length}`);
+    if (process.env.GITHUB_ACTIONS === "true") {
+      console.log(
+        `::warning title=Documentation Drift Detected (Not a Script Error)::Found ${totalDrift} drift item(s) (${summaryParts.join("; ")}). Exit code 1 is intentional to flag out-of-sync docs — see Job Summary for details.`
+      );
+    }
+    console.error("\n======================================================================");
+    console.error(`[DRIFT DETECTED] Found ${totalDrift} documentation drift item(s):`);
+    summaryParts.forEach((part) => console.error(`  - ${part}`));
+    console.error("NOTE: Exit code 1 is intentional to signal documentation drift.");
+    console.error("      This is NOT a script crash or CI configuration error.");
+    console.error("How to resolve:");
+    console.error("  1. Update the listed reference files to match QuickShop-Hikari.");
+    console.error("  2. For changelogs, run with --sync (or trigger workflow with sync_changelogs=true).");
+    console.error("======================================================================");
     process.exit(1);
   }
   console.log("\nAll documentation checks passed.");
