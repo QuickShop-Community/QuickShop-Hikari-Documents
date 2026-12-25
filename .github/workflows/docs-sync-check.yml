@@ -1,0 +1,76 @@
+# Checks whether Docusaurus reference files (config, commands, permissions, changelogs)
+# are in sync with upstream QuickShop-Hikari source code.
+# See scripts/sync-check.mjs for extraction rules, exit codes (0/1/2), and limitations.
+name: Docs Sync Check
+
+on:
+  # 1. Daily scheduled check to catch upstream QuickShop-Hikari drift automatically
+  schedule:
+    - cron: '0 2 * * *'
+
+  # 2. PR validation when reference files, changelogs, or the checker script change
+  pull_request:
+    paths:
+      - 'src/components/ReferenceBrowser/**'
+      - 'src/components/PermissionsReference/**'
+      - 'docs/changelogs/**'
+      - 'scripts/sync-check.mjs'
+
+  # 3. Manual trigger with optional upstream ref override and changelog auto-sync
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 'QuickShop-Hikari branch or tag to check against'
+        required: false
+        default: 'hikari'
+      sync_changelogs:
+        description: 'Auto-sync missing changelogs and open a PR'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Docs
+        uses: actions/checkout@v4
+
+      # Shallow-clone upstream plugin source into ./upstream-qsh for comparison
+      - name: Checkout QuickShop-Hikari
+        uses: actions/checkout@v4
+        with:
+          repository: QuickShop-Community/QuickShop-Hikari
+          ref: ${{ inputs.upstream_ref || 'hikari' }}
+          path: upstream-qsh
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # Exit code 1 intentionally flags documentation drift (see Job Summary for details);
+      # exit code 2 indicates an environment/path error.
+      - name: Run Documentation Sync Check
+        run: |
+          if [ "${{ inputs.sync_changelogs }}" = "true" ]; then
+            node scripts/sync-check.mjs --repo ./upstream-qsh --sync
+          else
+            node scripts/sync-check.mjs --repo ./upstream-qsh
+          fi
+
+      # Open an automated PR when manual workflow_dispatch runs with sync_changelogs=true
+      - name: Create Pull Request (when auto-synced)
+        if: inputs.sync_changelogs == true
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: 'docs: sync changelogs from QuickShop-Hikari'
+          branch: 'chore/auto-sync-changelogs'
+          title: 'docs: sync changelogs from QuickShop-Hikari'
+          body: 'Automatically synced missing changelogs from `QuickShop-Community/QuickShop-Hikari`.'
+          delete-branch: true
