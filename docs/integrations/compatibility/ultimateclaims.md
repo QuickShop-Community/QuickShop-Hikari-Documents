@@ -3,6 +3,10 @@ slug: /compat-modules/ultimateclaims
 ---
 # UltimateClaims
 
+:::caution Disabled in 6.3.0.5
+UltimateClaims compatibility was disabled in QuickShop-Hikari **6.3.0.5**. This page is kept for reference on older versions.
+:::
+
 :::info
 
 Can't find where to download the JAR? [Click here](../faq/where-addons-compacts-at).

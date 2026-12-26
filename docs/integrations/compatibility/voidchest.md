@@ -3,6 +3,10 @@ slug: /compat-modules/voidchest
 ---
 # VoidChest Compatibility
 
+:::caution Removed in 6.3.0.5
+VoidChest compatibility was removed in QuickShop-Hikari **6.3.0.5** due to the upstream VoidChest repository becoming unavailable. This page is kept for reference on older versions.
+:::
+
 :::info
 
 Can't find where to download the JAR? [Click here](../faq/where-addons-compacts-at).

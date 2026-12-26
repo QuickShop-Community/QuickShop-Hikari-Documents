@@ -232,7 +232,7 @@
   },
   {
     "key": "logging.file-size",
-    "default": 10.0,
+    "default": 10,
     "description": "Log file split size (MB). Older logs move to plugins/QuickShop-Hikari/logs",
     "section": "logging",
     "reviewRequired": false
@@ -862,28 +862,28 @@
   },
   {
     "key": "shop.display-rotation.degrees",
-    "default": 0.0,
+    "default": 0,
     "description": "Rotation angle in degrees.",
     "section": "shop",
     "reviewRequired": false
   },
   {
     "key": "shop.display-rotation.x",
-    "default": 0.0,
+    "default": 0,
     "description": "X-component of the rotation axis.",
     "section": "shop",
     "reviewRequired": false
   },
   {
     "key": "shop.display-rotation.y",
-    "default": 1.0,
+    "default": 1,
     "description": "Y-component of the rotation axis.",
     "section": "shop",
     "reviewRequired": false
   },
   {
     "key": "shop.display-rotation.z",
-    "default": 0.0,
+    "default": 0,
     "description": "Z-component of the rotation axis.",
     "section": "shop",
     "reviewRequired": false
@@ -1871,9 +1871,9 @@
   {
     "key": "debug.shop-deletion",
     "default": false,
-    "description": "Description not available in the configuration comments.",
+    "description": "Log stacktraces when a shop is deleted to help diagnose unexpected shop removals.",
     "section": "debug",
-    "reviewRequired": true
+    "reviewRequired": false
   },
   {
     "key": "debug.delete-corrupt-shops",
@@ -1993,5 +1993,132 @@
     "description": "Description not available in the configuration comments.",
     "section": "transaction-metric",
     "reviewRequired": true
+  },
+  {
+    "key": "enabled-languages",
+    "default": [
+      "*"
+    ],
+    "description": "Enabled language files. Use \"*\" to enable all built-in languages, or specify individual locale codes.",
+    "section": "General",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop-blocks",
+    "default": [
+      "CHEST",
+      "TRAPPED_CHEST",
+      "BARREL"
+    ],
+    "description": "Container block materials allowed to be used as shops.",
+    "section": "General",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop.control-panel",
+    "default": [
+      "owner",
+      "unlimited",
+      "freeze",
+      "shop_mode",
+      "set_price",
+      "set_amount",
+      "refill",
+      "empty",
+      "display",
+      "history",
+      "remove"
+    ],
+    "description": "Control panel components used when not using the GUI-based control panel.",
+    "section": "shop",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop.text-display.lines",
+    "default": [
+      "<green><item_name></green>",
+      "<gray><owner></gray>",
+      "<gray><type></gray>",
+      "<gold><price_amount></gold>"
+    ],
+    "description": "Lines rendered on floating text displays above shops. Supports MiniMessage and placeholders like <item_name>, <owner>, <type>, <price_amount>, <status>.",
+    "section": "shop",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop.alternate-currency-symbol-list",
+    "default": [
+      "USD;$",
+      "CNY;￥"
+    ],
+    "description": "Custom currency symbol mappings in <currencyName>;<symbol> format. If no match is found, the currency name itself is used.",
+    "section": "shop",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop.blacklist-world",
+    "default": [
+      "disabled_world_name"
+    ],
+    "description": "Worlds where shop creation is disallowed (checked when whitelist-world is empty). Supports * and ? wildcards.",
+    "section": "shop",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop.blacklist-lores",
+    "default": [
+      "SoulBound"
+    ],
+    "description": "Lore keywords that prevent items from being sold in newly created shops. Does not affect existing shops.",
+    "section": "shop",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop.protection-checking-blacklist",
+    "default": [
+      "disabled_world"
+    ],
+    "description": "Worlds where simulated BlockBreakEvent protection checking is disabled.",
+    "section": "shop",
+    "reviewRequired": false
+  },
+  {
+    "key": "shop.protection-checking-listener-blacklist",
+    "default": [
+      "ignored_listener"
+    ],
+    "description": "Listeners or plugin patterns skipped during protection-checking. Supports regex patterns.",
+    "section": "shop",
+    "reviewRequired": false
+  },
+  {
+    "key": "blacklist",
+    "default": [
+      "Bedrock"
+    ],
+    "description": "Items disallowed from being traded in shops. Supports QuickShop Item Expressions.",
+    "section": "General",
+    "reviewRequired": false
+  },
+  {
+    "key": "database-loading-blacklist-worlds",
+    "default": [
+      "the world that shop won't to be loaded"
+    ],
+    "description": "Worlds to explicitly exclude when loading shops from the database.",
+    "section": "General",
+    "reviewRequired": false
+  },
+  {
+    "key": "custom-commands",
+    "default": [
+      "qs",
+      "shop",
+      "chestshop",
+      "cshop"
+    ],
+    "description": "Command aliases registered for the main /quickshop command.",
+    "section": "General",
+    "reviewRequired": false
   }
 ]
