@@ -78,7 +78,7 @@ const topics = [
 ];
 
 export default function Home() {
-  const logo = useBaseUrl('img/quickshop-hikari-logo.webp');
+  const logo = useBaseUrl('img/quickshop-hikari-logo.png');
 
   return (
     <Layout
