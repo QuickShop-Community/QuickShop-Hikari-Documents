@@ -112,7 +112,7 @@ export default function Home() {
                 className={styles.secondary}
                 href="https://modrinth.com/plugin/quickshop-hikari/versions"
               >
-                <Icon name="download" size={16} /> Download
+                Download <Icon name="download" size={16} />
               </Link>
             </div>
             <div className={styles.heroMeta}>
