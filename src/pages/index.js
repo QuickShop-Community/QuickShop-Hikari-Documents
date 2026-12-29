@@ -71,9 +71,9 @@ const topics = [
   {
     icon: 'wrench',
     kicker: 'Support',
-    title: 'Troubleshooting',
-    description: 'Diagnose missing signs, display warnings, economy errors, and database issues.',
-    to: '/docs/faq/troubleshooting',
+    title: 'FAQ & Help',
+    description: 'Answers to common questions, compatibility notes, and migration comparisons.',
+    to: '/docs/faq/frequently-asked-questions',
   },
 ];
 
