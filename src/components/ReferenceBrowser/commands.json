@@ -23,15 +23,6 @@
     "reviewRequired": false
   },
   {
-    "name": "language",
-    "usage": "/quickshop language",
-    "description": "Change the currently used language",
-    "permissions": [],
-    "permissionVerified": false,
-    "access": "Player",
-    "reviewRequired": false
-  },
-  {
     "name": "purge",
     "usage": "/quickshop purge",
     "description": "Start the shop purge task in the background",
@@ -64,15 +55,6 @@
     "reviewRequired": false
   },
   {
-    "name": "ban",
-    "usage": "/quickshop ban",
-    "description": "Ban a player from the shop",
-    "permissions": [],
-    "permissionVerified": false,
-    "access": "Player",
-    "reviewRequired": false
-  },
-  {
     "name": "empty",
     "usage": "/quickshop empty",
     "description": "Removes all items from a shop",
@@ -81,15 +63,6 @@
     ],
     "permissionVerified": false,
     "access": "Admin",
-    "reviewRequired": false
-  },
-  {
-    "name": "alwayscounting",
-    "usage": "/quickshop alwayscounting",
-    "description": "Set if the shop should always count the content of its container even while unlimited",
-    "permissions": [],
-    "permissionVerified": false,
-    "access": "Player",
     "reviewRequired": false
   },
   {
@@ -152,15 +125,6 @@
     "name": "create",
     "usage": "/quickshop create",
     "description": "Creates a new shop from the targeted chest",
-    "permissions": [],
-    "permissionVerified": false,
-    "access": "Player",
-    "reviewRequired": false
-  },
-  {
-    "name": "lock",
-    "usage": "/quickshop lock",
-    "description": "Switch the shop's lock status",
     "permissions": [],
     "permissionVerified": false,
     "access": "Player",
@@ -334,24 +298,6 @@
     "name": "removeall",
     "usage": "/quickshop removeall",
     "description": "Remove ALL shops of a specified player",
-    "permissions": [],
-    "permissionVerified": false,
-    "access": "Player",
-    "reviewRequired": false
-  },
-  {
-    "name": "unban",
-    "usage": "/quickshop unban",
-    "description": "Unban a player from the shop",
-    "permissions": [],
-    "permissionVerified": false,
-    "access": "Player",
-    "reviewRequired": false
-  },
-  {
-    "name": "transfer",
-    "usage": "/quickshop transfer",
-    "description": "Transfer ALL shops of a player to someone else",
     "permissions": [],
     "permissionVerified": false,
     "access": "Player",
@@ -551,6 +497,86 @@
       "quickshop.sign"
     ],
     "permissionVerified": false,
+    "access": "Admin",
+    "reviewRequired": false
+  },
+  {
+    "name": "avoid",
+    "usage": "/quickshop avoid [list|<shopId>]",
+    "description": "Toggle or list shops tagged as avoided (requires shop-tag.enabled)",
+    "permissions": [
+      "quickshop.avoid",
+      "quickshop.avoid.list"
+    ],
+    "permissionVerified": true,
+    "access": "Player",
+    "reviewRequired": false
+  },
+  {
+    "name": "favorite",
+    "usage": "/quickshop favorite [list|<shopId>]",
+    "description": "Toggle or list shops tagged as favorites (requires shop-tag.enabled)",
+    "permissions": [
+      "quickshop.favorite",
+      "quickshop.favorite.list"
+    ],
+    "permissionVerified": true,
+    "access": "Player",
+    "reviewRequired": false
+  },
+  {
+    "name": "watch",
+    "usage": "/quickshop watch [list|<shopId>]",
+    "description": "Toggle or list shops tagged as watched (requires shop-tag.enabled)",
+    "permissions": [
+      "quickshop.watch",
+      "quickshop.watch.list"
+    ],
+    "permissionVerified": true,
+    "access": "Player",
+    "reviewRequired": false
+  },
+  {
+    "name": "cleanghost",
+    "usage": "/quickshop cleanghost confirm",
+    "description": "Remove corrupted or ghost shops whose container, owner, item, or world is invalid",
+    "permissions": [
+      "quickshop.cleanghost"
+    ],
+    "permissionVerified": true,
+    "access": "Admin",
+    "reviewRequired": false
+  },
+  {
+    "name": "export",
+    "usage": "/quickshop export",
+    "description": "Export shop data to a text file",
+    "permissions": [
+      "quickshop.export"
+    ],
+    "permissionVerified": true,
+    "access": "Admin",
+    "reviewRequired": false
+  },
+  {
+    "name": "recovery",
+    "usage": "/quickshop recovery",
+    "description": "Restore shop data from a recovery export file (console only)",
+    "permissions": [
+      "quickshop.recovery"
+    ],
+    "permissionVerified": true,
+    "access": "Admin",
+    "reviewRequired": false
+  },
+  {
+    "name": "reset",
+    "usage": "/quickshop reset <lang|config|itemi18n|enchanti18n|potioni18n>",
+    "description": "Reset QuickShop configuration or language files to defaults",
+    "permissions": [
+      "quickshop.reset"
+    ],
+    "permissionVerified": true,
     "access": "Admin",
     "reviewRequired": false
   }

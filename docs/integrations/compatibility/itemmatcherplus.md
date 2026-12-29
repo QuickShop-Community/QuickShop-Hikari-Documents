@@ -58,7 +58,11 @@ ItemMatcherPlus includes built-in support for:
 - CrazyCrates
 - ExcellentCrates
 - PyroFishing
-- SilkSpawners
+- SafariNet
+
+:::note
+SilkSpawners support was removed in QuickShop-Hikari 6.3.0.5 due to the upstream repository becoming unavailable.
+:::
 
 If any of these plugins are installed, QuickShop will automatically use enhanced matching logic.
 

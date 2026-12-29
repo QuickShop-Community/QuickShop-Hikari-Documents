@@ -100,7 +100,7 @@ When you execute:
 
 QuickShop-Hikari creates diagnostic information that can be used for troubleshooting.
 
-An online paste is uploaded to [Lucko's Bytebin](https://bytebin.lucko.me/).
+An online paste is uploaded to [pastes.dev](https://pastes.dev/) (with automatic local-file fallback if the upload fails).
 
 If you do not want the diagnostic information uploaded to an external paste service, use:
 
