@@ -45,6 +45,14 @@ jobs:
               mkdir -p "$target/assets"
               cp -a docs/assets/. "$target/assets/"
             fi
+
+            # Repair Crowdin-translated JSX props (e.g. data={命令}) in MDX reference pages
+            if [ -f "$target/configuration/commands-reference.mdx" ]; then
+              sed -i -E 's|<ReferenceBrowser[^>]*/>|<ReferenceBrowser kind="commands" />|g' "$target/configuration/commands-reference.mdx"
+            fi
+            if [ -f "$target/configuration/config-reference.mdx" ]; then
+              sed -i -E 's|<ReferenceBrowser[^>]*/>|<ReferenceBrowser kind="config" />|g' "$target/configuration/config-reference.mdx"
+            fi
           done    
       - name: Build website
         run: npm run build
